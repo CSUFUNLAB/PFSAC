@@ -1,28 +1,23 @@
 # PFSAC
 
-[PFSAC（Personalized Federated Soft Actor-Critic）](https://doi.org/10.1109/TMC.2025.3559123) 用于异构无人机网络中的抗干扰通信。每对无人机根据信道状态和传输反馈选择信道与发射功率。训练时，各通信对共享价值网络参数，并结合本地经验学习适合自身任务的通信策略。
+[PFSAC（Personalized Federated Soft Actor-Critic）](https://doi.org/10.1109/TMC.2025.3559123) 用于异构无人机网络中的抗干扰通信。每对无人机根据信道状态和传输反馈选择信道与发射功率。各通信对保留本地策略，并通过共享价值网络交换学习经验。
 
 ## 目录结构
 
 ```text
 PFSAC/
-├── run.py               # 统一仿真入口
-├── experiments.csv      # 实验名称、参数和入口脚本
-├── requirements.txt     # Python 依赖
-└── experiments/
-    ├── comparison/      # 不同抗干扰算法的收益对比
-    ├── pairs/           # 无人机通信对数量
-    ├── jammers/         # 干扰机数量
-    ├── channels/        # 通信对数量与可用信道数
-    ├── height/          # 飞行高度
-    └── weights/         # 个性化权重
+├── run.py              # 选择实验、设置种子和输出目录
+├── experiments.csv     # 76 组仿真参数
+├── simulation.py       # 场景初始化、节点移动、调度和结果保存
+├── radio.py            # 链路、信道、频谱感知、干扰与收益
+├── agents.py           # 六种通信策略、DQN 干扰机与联邦更新
+├── requirements.txt    # Python 依赖
+└── LICENSE             # GNU GPL v3
 ```
-
-每个实验都有独立的仿真目录。以 [PFSAC 主实验](experiments/comparison/pfsac) 为例，`agent/` 实现学习算法，`net/` 定义通信节点，`linklayer/` 和 `phylayer/` 负责链路与信道仿真，`examples/` 包含运行脚本。
 
 ## 环境与安装
 
-使用 Python 3.9、TensorFlow 2.15 和 Keras 2.15。在项目根目录安装[依赖](requirements.txt)。
+使用 Python 3.9、TensorFlow 2.15 和 Keras 2.15，在项目根目录执行以下命令。
 
 ```bash
 python3 -m venv .venv
@@ -32,19 +27,19 @@ python -m pip install -r requirements.txt
 
 ## 快速开始
 
-先列出可用实验，再用 `--check` 检查所选脚本及其依赖。检查通过后运行主实验。
+仿真器生成通信场景与干扰信号，无需外部数据集。先查看实验列表、检查依赖，再以固定种子运行一次短程仿真。
 
 ```bash
 python run.py --list
 python run.py comparison/pfsac --check
-python run.py comparison/pfsac
+python run.py comparison/pfsac --runs 1 --slots 262 --seed 42
 ```
 
-直接运行 `python run.py` 也会启动 PFSAC 主实验。默认场景包含 6 对无人机、7 条信道和 1 台采用 DQN 的干扰机。每个通信对可选择 5 档发射功率。主实验运行 50 次仿真，每次 4,000 个时隙。
+直接运行 `python run.py` 使用 PFSAC 主配置，共 6 对无人机、7 条信道、5 档发射功率和 1 台 DQN 干扰机。默认运行 50 次仿真，每次 4,000 个时隙。每两个时隙决策一次，积累 128 条经验后开始更新。
 
 ## 实验配置与常用命令
 
-[实验清单](experiments.csv) 列出了 76 个可用配置。将第一列的实验名传给 `run.py`，即可加载对应目录下的脚本。下列命令可单独运行。
+[实验清单](experiments.csv) 的每一行对应一个可独立运行的实验。`experiment` 为实验名，`algorithm` 为通信策略，`pairs`、`jammers`、`channels` 分别为通信对数、干扰机数和信道数。`h_i` 指定高度参数，`a` 指定个性化权重，`simulations` 和 `simu_times` 分别控制仿真次数和单次时隙数。
 
 ### 算法对比
 
@@ -66,7 +61,7 @@ python run.py pairs/uav8/pfsac
 # 3 台干扰机
 python run.py jammers/k3/pfsac
 
-# 8 对无人机，9 条可用信道
+# 8 对无人机，9 条信道
 python run.py channels/uav8/c9
 
 # 飞行高度为 20 米
@@ -78,17 +73,23 @@ python run.py weights/a05
 
 | 选项 | 用途 |
 | --- | --- |
-| `--list` | 查看实验名、通信对数、干扰机数、信道数、高度、权重和仿真次数 |
-| `--check` | 仅加载指定的实验入口，检查依赖 |
-| `--output` | 指定结果根目录，默认使用项目下的 `results/` |
+| `--list` | 查看可用实验及参数 |
+| `--check` | 加载依赖并检查所选配置 |
+| `--runs`、`--slots` | 本次运行使用的仿真次数与时隙数，默认读取实验清单 |
+| `--seed` | 同时设置 Python、NumPy 和 TensorFlow 的随机种子 |
+| `--output` | 指定结果根目录，默认为 `results/` |
 
 ## 输出结构
 
-每次运行的结果保存在 `results/<实验名>/<时间戳>/`。终端会打印本次运行目录。PFSAC 主实验按仿真序号分别保存三类收益记录。
+每次运行都在 `results/<实验名>/<时间戳>/` 下创建独立目录。`config.json` 记录实际运行参数和随机种子。PFSAC 主实验按仿真序号保存收益记录。
 
 ```text
-results/comparison/pfsac/<时间戳>/data/PFSAC/
-├── UAV_reward_1.json       # 每个时隙内所有通信对的平均收益
-├── jammer_reward_1.json    # 干扰机的逐时隙收益
-└── simu_reward_1.json      # 各通信对在本次仿真中的平均收益
+results/comparison/pfsac/<时间戳>/
+├── config.json
+└── data/PFSAC/
+    ├── UAV_reward_1.json       # 每个决策时刻所有通信对的平均收益
+    ├── jammer_reward_1.json    # 每个决策时刻的干扰机收益
+    └── simu_reward_1.json      # 每对无人机在本次仿真中的平均收益
 ```
+
+ISAC 的结果保存在本次运行目录的 `examples/` 下，FD3PG 使用 `data/PFSAC/`，其余方法使用 `data/` 下相应的算法目录。
